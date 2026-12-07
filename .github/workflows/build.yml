@@ -10,7 +10,67 @@ permissions:
 
 jobs:
   build:
+    runs-on: ubuntu-latestname: Build VietTrans V2 APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
     runs-on: ubuntu-latest
+    steps:
+      - name: 1. Tai kho chua
+        uses: actions/checkout@v4
+
+      - name: 2. Giai nen VietTrans_V2_Full.zip
+        shell: bash
+        run: |
+          set -e
+          unzip -oq "VietTrans_V2_Full.zip"
+
+      - name: 3. Cai dat Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: 4. Kich hoat Android SDK va Khoa ky co dinh
+        shell: bash
+        run: |
+          SDKM=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          if [ -n "$SDKM" ]; then
+            yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          fi
+          mkdir -p ~/.android
+          cp -f android-signing/debug.keystore ~/.android/debug.keystore
+
+      - name: 5. Cai dat Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: 6. Dong goi VietTrans_V2.apk
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ./VietTrans_V2.apk
+          ls -lh ./VietTrans_V2.apk
+
+      - name: 7. Dang VietTrans_V2.apk len Releases (Tai 1 cham)
+        uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          tag_name: v2.0.${{ github.run_number }}
+          name: "VietTrans V2 - Dich Man Hinh va Am Thanh (Build #${{ github.run_number }})"
+          body: "Chạm trực tiếp vào VietTrans_V2.apk bên dưới để tải về điện thoại và cài đặt."
+          files: VietTrans_V2.apk
+          make_latest: true
     steps:
       - name: 1. Tai kho chua
         uses: actions/checkout@v4
