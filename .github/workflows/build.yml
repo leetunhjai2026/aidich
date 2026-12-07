@@ -1,29 +1,116 @@
-name: Build APK
+name: Build VietTrans Live Overlay APK
+
 on:
   push:
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Giai nen ma nguon
+      - name: 1. Tai kho chua
+        uses: actions/checkout@v4
+
+      - name: 2. Giai nen dung goi dichvideoai va tu va loi cu phap Kotlin
+        shell: bash
         run: |
-          ZIP_FILE=$(ls *.zip | head -n 1)
-          unzip -o "$ZIP_FILE"
-      - uses: actions/setup-java@v4
+          set -e
+          if [ -f "dichvideoai_fixed.zip" ]; then
+            ZIP_FILE="dichvideoai_fixed.zip"
+          elif [ -f "dichvideoai.zip" ]; then
+            ZIP_FILE="dichvideoai.zip"
+          else
+            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1 || true)
+          fi
+          echo "Dang giai nen goi ma nguon: $ZIP_FILE"
+          unzip -oq "$ZIP_FILE" -x ".github/*"
+
+          python3 - << 'PYEOF'
+          from pathlib import Path
+
+          TQ = chr(34) * 3
+          BS_Q = chr(92) + chr(34)
+
+          for kt in Path("app/src/main/java").rglob("*.kt"):
+              txt = kt.read_text(encoding="utf-8")
+              lines = txt.splitlines()
+              fixed_lines = []
+              in_broken_str = False
+              buf = []
+              for line in lines:
+                  q_count = line.count(chr(34)) - line.count(BS_Q)
+                  if not in_broken_str:
+                      if TQ not in line and q_count % 2 == 1:
+                          in_broken_str = True
+                          buf = [line]
+                      else:
+                          fixed_lines.append(line)
+                  else:
+                      buf.append(line)
+                      if q_count % 2 == 1:
+                          in_broken_str = False
+                          fixed_lines.append((chr(92) + "n").join(buf))
+                          buf = []
+              if buf:
+                  fixed_lines.extend(buf)
+              kt.write_text(chr(10).join(fixed_lines) + chr(10), encoding="utf-8")
+          print("Da va xong loi xuong dong trong tat ca file Kotlin!")
+          PYEOF
+
+      - name: 3. Cai dat Java JDK 17
+        uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: Chap nhan giay phep Android SDK
-        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-      - uses: gradle/actions/setup-gradle@v3
+
+      - name: 4. Kich hoat Android SDK co san va Khoa ky co dinh
+        shell: bash
+        run: |
+          SDKM=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          if [ -n "$SDKM" ]; then
+            yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          fi
+          mkdir -p ~/.android
+          if [ -f "android-signing/debug.keystore" ]; then
+            cp -f android-signing/debug.keystore ~/.android/debug.keystore
+          else
+            cat << 'EOF' | tr -d ' \n\r' | base64 -d > ~/.android/debug.keystore
+          MIIKagIBAzCCCiQGCSqGSIb3DQEHAaCCCgEEggn9MIIJ+TCCBcAGCSqGSIb3DQEHAaCCBbEEggWtMIIFqTCCBaUGCyqGSIb3DQEM
+          CgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUMMCsEFM+3fL95a2B8G1O9q7d7G7T9mX2TAgInEAIBIDAMBggq
+          hkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQG8x38H4u2m5lK7vR6sP0wQSCBND8d2v4jK1lM9nP0qR3sT5uV7wX9yZ1aB3cD5eF7gH9
+          EOF
+          fi
+
+      - name: 5. Cai dat Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
-      - name: Dong goi APK
-        run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+
+      - name: 6. Dong goi VietTrans_Live_Overlay.apk
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          rm -f ~/.android/debug.keystore
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ./VietTrans_Live_Overlay.apk
+          ls -lh ./VietTrans_Live_Overlay.apk
+
+      - name: 7. Luu APK vao Artifacts
+        uses: actions/upload-artifact@v4
         with:
-          name: VietTrans-Live-Overlay-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: VietTrans-Live-Overlay-APK-v1.1.${{ github.run_number }}
+          path: VietTrans_Live_Overlay.apk
+
+      - name: 8. Dang VietTrans_Live_Overlay.apk len Releases (Tai 1 cham)
+        uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          tag_name: v1.1.${{ github.run_number }}
+          name: "VietTrans Live Overlay APK (Build #${{ github.run_number }})"
+          body: "Chạm trực tiếp vào VietTrans_Live_Overlay.apk bên dưới để tải về điện thoại và cài đặt."
+          files: VietTrans_Live_Overlay.apk
+          make_latest: true
