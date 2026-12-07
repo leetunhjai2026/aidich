@@ -1,4 +1,4 @@
-name: Build PhuDe DichVideo V3 APK
+name: Build PhuDe DichVideo V4 Anime APK
 
 on:
   push:
@@ -15,17 +15,23 @@ jobs:
       - name: 1. Tai kho chua
         uses: actions/checkout@v4
 
-      - name: 2. Giai nen PhuDe_DichVideo_V3.zip
+      - name: 2. Chon dung goi PhuDe_DichVideo_V4.zip moi nhat
         shell: bash
         run: |
           set -e
           rm -rf app build.gradle.kts settings.gradle.kts gradle.properties
-          if [ -f "PhuDe_DichVideo_V3.zip" ]; then
-            ZIP_FILE="PhuDe_DichVideo_V3.zip"
-          else
-            ZIP_FILE=$(ls -t *.zip | head -n 1)
-          fi
-          echo "Dang giai nen: $ZIP_FILE"
+          ZIP_FILE=$(python3 -c '
+          import glob, os, re
+          zips = glob.glob("*.zip")
+          if not zips:
+              raise SystemExit("Khong tim thay file .zip nao!")
+          def key(f):
+              m = re.search(r"[vV](\d+)", f)
+              return (int(m.group(1)) if m else 0, os.path.getmtime(f))
+          zips.sort(key=key, reverse=True)
+          print(zips[0])
+          ')
+          echo "Dang giai nen goi moi nhat: $ZIP_FILE"
           unzip -oq "$ZIP_FILE"
 
       - name: 3. Cai dat Java JDK 17
@@ -49,20 +55,20 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: 6. Dong goi PhuDe_DichVideo_V3.apk
+      - name: 6. Dong goi PhuDe_DichVideo_V4.apk
         env:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
           gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ./PhuDe_DichVideo_V3.apk
-          ls -lh ./PhuDe_DichVideo_V3.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ./PhuDe_DichVideo_V4.apk
+          ls -lh ./PhuDe_DichVideo_V4.apk
 
       - name: 7. Dang APK len Releases (Tai 1 cham)
         uses: softprops/action-gh-release@v2
         continue-on-error: true
         with:
-          tag_name: v3.0.${{ github.run_number }}
-          name: "Phu De Dich Video V3 - Offline Khong Can Google Speech (Build #${{ github.run_number }})"
-          body: "Chạm trực tiếp vào tệp PhuDe_DichVideo_V3.apk bên dưới để tải về điện thoại và cài đặt."
-          files: PhuDe_DichVideo_V3.apk
+          tag_name: v4.0.${{ github.run_number }}
+          name: "Phu De Anime V4 - Thu Am Noi Bo & Tach Nhac Nen (Build #${{ github.run_number }})"
+          body: "Chạm trực tiếp vào tệp PhuDe_DichVideo_V4.apk bên dưới để tải về và cài đè lên bản V3."
+          files: PhuDe_DichVideo_V4.apk
           make_latest: true
